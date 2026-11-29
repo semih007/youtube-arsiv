@@ -126,7 +126,13 @@ tests/
   test_parser.py     birim testler
 ```
 
-Testler: `python -m unittest discover -s tests -v` (proje kökünden)
+Testler (proje kökünden; betik testleri `PYTHONPATH=.` ister):
+```
+python -m unittest tests.test_parser -v   # birim testler (ağ gerekmez)
+python tests/test_numbering.py            # numaralandırma senaryoları (ağ gerekmez)
+python tests/smoke_core.py                # core duman testi (ağ gerekmez)
+python tests/test_real.py                 # gerçek ağ testleri (geçici klasöre indirir)
+```
 
 Tek .exe paketleme (isteğe bağlı):
 ```
