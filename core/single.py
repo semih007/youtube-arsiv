@@ -111,9 +111,12 @@ class SingleDownloader:
         af = info.get_format(audio_format_id)
         if vf is None or af is None:
             raise RuntimeError("Seçilen formatlar bulunamadı; lütfen tekrar sorgulayın.")
+        return self.selected_mux_args(info, vf, af)
+
+    def selected_mux_args(self, info: VideoInfo, vf: FormatInfo, af: FormatInfo) -> list[str]:
         container = choose_container(vf, af)
         return [
-            "-f", f"{video_format_id}+{audio_format_id}",
+            "-f", f"{vf.format_id}+{af.format_id}",
             "--merge-output-format", container,
         ] + self._common_args(info)
 
@@ -137,16 +140,13 @@ def choose_container(video_fmt: FormatInfo, audio_fmt: FormatInfo) -> str:
     - VP8/VP9/AV1 + Opus -> webm
     - diğer tüm kombinasyonlar -> mkv (her codec'i kabul eder)
     """
-    v = (video_fmt.vcodec or "").lower()
-    a = (audio_fmt.acodec or "").lower()
-
-    mp4_video = any(c in v for c in ("avc1", "h264", "h265", "hevc"))
-    mp4_audio = "mp4a" in a or "aac" in a
-    webm_video = any(c in v for c in ("vp8", "vp9", "av01"))
-    webm_audio = "opus" in a or "vorbis" in a
-
-    if mp4_video and mp4_audio:
+    video = (video_fmt.vcodec or "").strip().lower().partition(".")[0]
+    audio = (audio_fmt.acodec or "").strip().lower()
+    if video in {"avc1", "avc3", "h264", "h265", "hevc", "hvc1", "hev1"} and audio in {
+        "aac", "aac_lc", "mp4a.40.2", "mp4a.40.5", "mp4a.40.29",
+        "mp4a.66", "mp4a.67", "mp4a.68",
+    }:
         return "mp4"
-    if webm_video and webm_audio:
+    if video in {"vp8", "vp08", "vp9", "vp09", "av1", "av01"} and audio in {"opus", "vorbis"}:
         return "webm"
     return "mkv"

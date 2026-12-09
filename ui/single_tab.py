@@ -11,7 +11,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from core.config import ConfigStore
-from core.formats import VideoInfo
+from core.formats import FormatInfo, VideoInfo
 from core.parser import ParseError, parse, video_url
 from core.runner import Runner, parse_line
 from core.single import AUDIO_FORMATS, AUDIO_QUALITIES, SingleCancelled, SingleDownloader
@@ -104,7 +104,7 @@ class SingleTab(ttk.Frame):
 
         audio_side = ttk.LabelFrame(trees_frame, text="Ses Akışları", padding=4)
         audio_side.pack(side="left", fill="both", expand=True, padx=(0, 4))
-        self.audio_tree = ttk.Treeview(audio_side, columns=columns, show="headings", height=7)
+        self.audio_tree = ttk.Treeview(audio_side, columns=columns, show="headings", height=7, selectmode="browse")
         for col, head in zip(columns, headings):
             self.audio_tree.heading(col, text=head)
         self.audio_tree.column("id", width=60, anchor="w")
@@ -117,11 +117,10 @@ class SingleTab(ttk.Frame):
         self.audio_tree.configure(yscrollcommand=audio_scroll.set)
         self.audio_tree.pack(side="left", fill="both", expand=True)
         audio_scroll.pack(side="left", fill="y")
-        self.audio_tree.bind("<<TreeviewSelect>>", lambda e: self._clear_selection(self.video_tree))
 
         video_side = ttk.LabelFrame(trees_frame, text="Video Akışları", padding=4)
         video_side.pack(side="left", fill="both", expand=True, padx=(4, 0))
-        self.video_tree = ttk.Treeview(video_side, columns=columns, show="headings", height=7)
+        self.video_tree = ttk.Treeview(video_side, columns=columns, show="headings", height=7, selectmode="browse")
         for col, head in zip(columns, headings):
             self.video_tree.heading(col, text=head)
         self.video_tree.column("id", width=60, anchor="w")
@@ -134,7 +133,6 @@ class SingleTab(ttk.Frame):
         self.video_tree.configure(yscrollcommand=video_scroll.set)
         self.video_tree.pack(side="left", fill="both", expand=True)
         video_scroll.pack(side="left", fill="y")
-        self.video_tree.bind("<<TreeviewSelect>>", lambda e: self._clear_selection(self.audio_tree))
 
         ttk.Label(
             self,
@@ -215,16 +213,11 @@ class SingleTab(ttk.Frame):
 
     # ---------------------------------------------------------------- yardımcılar
 
-    @staticmethod
-    def _clear_selection(tree: ttk.Treeview) -> None:
-        for item in tree.selection():
-            tree.selection_remove(item)
-
-    def _selected_format_id(self, tree: ttk.Treeview) -> str | None:
+    def _selected_format(self, tree: ttk.Treeview) -> FormatInfo | None:
         selection = tree.selection()
         if not selection:
             return None
-        return str(tree.item(selection[0], "values")[0])
+        return self.info.formats[int(selection[0])]
 
     def log(self, text: str) -> None:
         self.log_text.config(state="normal")
@@ -281,11 +274,11 @@ class SingleTab(ttk.Frame):
         )
         self.audio_tree.delete(*self.audio_tree.get_children())
         self.video_tree.delete(*self.video_tree.get_children())
-        for fmt in info.formats:
+        for index, fmt in enumerate(info.formats):
             _, fmt_id, ext, quality, codec, bitrate, size = fmt.display()
             row = (fmt_id, ext, quality, codec, bitrate, size)
             target = self.audio_tree if fmt.kind == "audio" else self.video_tree
-            target.insert("", "end", values=row)
+            target.insert("", "end", iid=str(index), values=row)
         self.download_btn.config(state="normal")
 
     # ---------------------------------------------------------------- indirme
@@ -308,35 +301,36 @@ class SingleTab(ttk.Frame):
             )
             return
 
-        audio_id = self._selected_format_id(self.audio_tree)
-        video_id_fmt = self._selected_format_id(self.video_tree)
+        audio = self._selected_format(self.audio_tree)
+        video = self._selected_format(self.video_tree)
 
         try:
             if mode == MODE_AUDIO:
                 args = downloader.audio_args(
                     self.info,
-                    source_format_id=audio_id,
+                    source_format_id=audio.format_id if audio else None,
                     audio_format=self.audio_format.get(),
                     quality=self.audio_quality.get(),
                 )
             elif mode == MODE_VIDEO:
-                if not video_id_fmt:
+                if not video:
                     messagebox.showwarning(
                         "Seçim yok",
                         "Bir video akışı seçin (Video Akışları listesinden).",
                         parent=self,
                     )
                     return
-                args = downloader.video_args(self.info, video_id_fmt)
+                args = downloader.video_args(self.info, video.format_id)
             else:  # mux
-                if not video_id_fmt or not audio_id:
+                if not video or not audio:
                     messagebox.showwarning(
                         "Seçim eksik",
                         "Birleştirme için bir video VE bir ses akışı seçin.",
                         parent=self,
                     )
                     return
-                args = downloader.mux_args(self.info, video_id_fmt, audio_id)
+                args = downloader.selected_mux_args(self.info, video, audio)
+                self.log(f"Codec: {video.vcodec!r} + {audio.acodec!r}")
         except Exception as exc:
             messagebox.showerror("Hazırlanamadı", str(exc), parent=self)
             return
@@ -344,7 +338,7 @@ class SingleTab(ttk.Frame):
         self._set_busy(True)
         self.bridge.state(busy=True, status="İndiriliyor…")
         self.log(f"— {self.info.title} —")
-        self.log("yt-dlp " + " ".join(args[1:]))
+        self.log("yt-dlp " + " ".join(args))
 
         def work():
             try:
