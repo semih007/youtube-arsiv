@@ -1,0 +1,52 @@
+name: Windows derlemesi
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+
+    steps:
+      - name: Kaynak kodu al
+        uses: actions/checkout@v7
+
+      - name: Python kur
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          architecture: x64
+
+      - name: Bağlantı ve kapsayıcı testlerini çalıştır
+        run: python -m unittest tests.test_parser tests.test_container -v
+
+      - name: Dosya numaralandırma testlerini çalıştır
+        run: python -m tests.test_numbering
+
+      - name: PyInstaller kur
+        run: python -m pip install PyInstaller==6.22.3
+
+      - name: Windows uygulamasını derle
+        run: python -m PyInstaller --clean --noconfirm youtube-arsiv.spec
+
+      - name: Uygulama paketini doğrula
+        shell: pwsh
+        run: |
+          $package = 'dist/youtube-arsiv'
+          $required = 'youtube-arsiv.exe', '_internal/_tkinter.pyd', '_internal/_tcl_data/init.tcl', '_internal/_tk_data/tk.tcl'
+          foreach ($file in $required) {
+            if (!(Test-Path -LiteralPath (Join-Path $package $file) -PathType Leaf)) {
+              throw "Paket dosyası eksik: $file"
+            }
+          }
+
+      - name: Windows paketini yükle
+        uses: actions/upload-artifact@v7
+        with:
+          name: youtube-arsiv-windows-x64
+          path: dist/youtube-arsiv/
+          if-no-files-found: error
